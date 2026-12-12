@@ -42,3 +42,59 @@ def test_search_by_category(sample_db):
     assert len(result["data"]["items"]) == 2
 
 # ---------------- 第二輪：邊界與錯誤情況 ----------------
+
+# 描述長度：剛好 50 字可以，51 字以上要拒絕
+@pytest.mark.parametrize("length, expected_ok", [
+    (0, True),
+    (50, True),
+    (51, False),
+    (100, False),
+])
+def test_report_found_description_length(db, length, expected_ok):
+    result = service.report_found(db, "水壺", "教室", "藍" * length)
+    assert result["ok"] is expected_ok
+
+
+# 每人最多認領 2 件：第 3 件要失敗
+def test_claim_third_item_fails(sample_db):
+    assert service.claim(sample_db, 1, "王小明")["ok"] is True
+    assert service.claim(sample_db, 2, "王小明")["ok"] is True
+    assert service.claim(sample_db, 3, "王小明")["ok"] is False
+
+
+# 不同的人不受上限影響
+def test_claim_limit_is_per_person(sample_db):
+    service.claim(sample_db, 1, "王小明")
+    service.claim(sample_db, 2, "王小明")
+    assert service.claim(sample_db, 3, "李小華")["ok"] is True
+
+
+# 認領人是空字串、只有空白、None 都要失敗
+@pytest.mark.parametrize("claimer", ["", "   ", None])
+def test_claim_invalid_claimer(sample_db, claimer):
+    assert service.claim(sample_db, 1, claimer)["ok"] is False
+
+
+# 已經被認領的，換人也不能再認領
+def test_claim_already_claimed_fails(sample_db):
+    assert service.claim(sample_db, 1, "王小明")["ok"] is True
+    assert service.claim(sample_db, 1, "李小華")["ok"] is False
+
+
+# 什麼條件都不給就查詢，要失敗
+def test_search_without_conditions_fails(sample_db):
+    assert service.search(sample_db, None, None)["ok"] is False
+
+
+# 登記時不在清單的地點，資料庫裡不能多出東西
+def test_report_found_invalid_location_does_not_add(db):
+    service.report_found(db, "雨傘", "月球")
+    assert service.search(db, "雨傘", None)["data"]["items"] == []
+
+
+# AI 只回地點時，handle_message 仍能依地點找到 2 號
+def test_handle_message_search_by_location_only(sample_db, fake_ai):
+    ask = fake_ai({"有人在餐廳撿到東西嗎": "查詢|未知|餐廳"})
+    result = service.handle_message(sample_db, "有人在餐廳撿到東西嗎", "", ask)
+    assert result["ok"] is True
+    assert [it["id"] for it in result["data"]["items"]] == [2]
