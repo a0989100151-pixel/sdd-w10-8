@@ -39,3 +39,58 @@ def test_mark_claimed_changes_status(sample_db):
     assert item["claimer"] == "王小明"
 
 # ---------------- 第二輪：邊界與錯誤情況 ----------------
+
+# 已認領的物品，查詢時不應該再出現
+def test_find_items_excludes_claimed(sample_db):
+    repository.mark_claimed(sample_db, 1, "王小明")
+    ids = [it["id"] for it in repository.find_items(sample_db)]
+    assert ids == [2, 3]
+
+
+# 同一件物品不能被標記兩次，第二次要回傳 False，認領人不能被換掉
+def test_mark_claimed_twice_fails(sample_db):
+    assert repository.mark_claimed(sample_db, 1, "王小明") is True
+    assert repository.mark_claimed(sample_db, 1, "李小華") is False
+    assert repository.get_item(sample_db, 1)["claimer"] == "王小明"
+
+
+# 找不到的編號，mark_claimed 回傳 False
+def test_mark_claimed_not_found(sample_db):
+    assert repository.mark_claimed(sample_db, 99, "王小明") is False
+
+
+# 同時給類別和地點，兩個條件都要符合
+@pytest.mark.parametrize("category, location, expected_ids", [
+    ("雨傘", "圖書館", [1]),
+    ("雨傘", "教室", [3]),
+    ("水壺", "圖書館", []),
+    (None, "餐廳", [2]),
+    (None, None, [1, 2, 3]),
+])
+def test_find_items_combined(sample_db, category, location, expected_ids):
+    ids = [it["id"] for it in repository.find_items(sample_db, category, location)]
+    assert ids == expected_ids
+
+
+# 認領過的人和沒認領過的人，件數不同
+def test_count_claimed_by(sample_db):
+    repository.mark_claimed(sample_db, 1, "王小明")
+    repository.mark_claimed(sample_db, 2, "王小明")
+    assert repository.count_claimed_by(sample_db, "王小明") == 2
+    assert repository.count_claimed_by(sample_db, "李小華") == 0
+
+
+# 統計表：沒有物品的類別也要列出，且數字要對
+def test_category_stats_includes_empty_category(sample_db):
+    rows = {r["類別"]: r for r in repository.category_stats(sample_db)}
+    assert "鑰匙" in rows
+    assert rows["鑰匙"]["總件數"] == 0
+    assert rows["鑰匙"]["待認領"] == 0
+
+
+def test_category_stats_counts(sample_db):
+    repository.mark_claimed(sample_db, 1, "王小明")
+    rows = {r["類別"]: r for r in repository.category_stats(sample_db)}
+    assert rows["雨傘"]["總件數"] == 2
+    assert rows["雨傘"]["待認領"] == 1
+    assert rows["雨傘"]["已認領"] == 1
