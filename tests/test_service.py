@@ -98,3 +98,7 @@ def test_handle_message_search_by_location_only(sample_db, fake_ai):
     result = service.handle_message(sample_db, "有人在餐廳撿到東西嗎", "", ask)
     assert result["ok"] is True
     assert [it["id"] for it in result["data"]["items"]] == [2]
+
+# ---------------- W12 第一輪 ----------------
+def test_w12_count_waiting(sample_db):
+    assert service.count_waiting(sample_db) == 3
